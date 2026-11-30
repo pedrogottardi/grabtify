@@ -85,14 +85,6 @@
             </div>
           </div>
 
-          <div class="checks video-only" id="noAudioBlock">
-            <div class="field-row">
-              <input type="checkbox" id="noAudio">
-              <label for="noAudio" data-i18n="form.noAudio">No audio (video only)</label>
-            </div>
-            <p class="check-note" data-i18n="form.noAudioNote">Download and import the clip without a soundtrack.</p>
-          </div>
-
           <details class="trim" id="trimBlock">
             <summary class="trim-summary">
               <span data-i18n="form.trim">Trim clip</span>
@@ -242,6 +234,12 @@
                    data-i18n-title="settings.toolsTitle">
             <legend data-i18n="settings.system">System check</legend>
             <ul class="rig-list">
+              <li class="rig-row wait" id="rigGrabtify">
+                <span class="rig-glyph" aria-hidden="true"></span>
+                <span class="rig-name" id="chipGrabtify">grabtify</span>
+                <span class="rig-role" data-i18n="settings.rolePlugin">Plugin</span>
+                <span class="rig-state" id="stGrabtify" data-i18n="status.checking">checking…</span>
+              </li>
               <li class="rig-row wait" id="rigResolve">
                 <span class="rig-glyph" aria-hidden="true"></span>
                 <span class="rig-name" id="chipResolve">resolve-api</span>

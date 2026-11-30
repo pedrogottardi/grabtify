@@ -1057,18 +1057,49 @@ test("buildFormat without audio never asks for an audio stream", () => {
   assert.ok(pipeline.buildFormat("720").indexOf("+ba") !== -1);
 });
 
-test("settings noAudio defaults off, round-trips, and normalizes junk", () => {
-  assert.strictEqual(settings.DEFAULTS.noAudio, false);
+test("MODES offers a video-only mode whose label resolves", () => {
+  const values = settings.MODES.map((m) => m[0]);
+  assert.deepStrictEqual(values, ["video", "audio", "video-silent"]);
+  assert.ok(settings.MODES.every((m) => m[1].indexOf("opt.") === 0));
+  const label = i18n.t("opt.videoSilent");
+  assert.ok(label.length > 0 && label !== "opt.videoSilent", "label must be translated");
+});
+
+test("keepJobs defaults to keep everything and migrates the old 10 default", () => {
+  assert.strictEqual(settings.DEFAULTS.keepJobs, 0);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabtify-keepjobs-"));
+  const saved = settings.settingsPath;
+  settings.settingsPath = () => path.join(dir, "settings.json");
+  try {
+    // A settings file written by an older build (default 10, no marker).
+    fs.writeFileSync(settings.settingsPath(), JSON.stringify({ keepJobs: 10 }), "utf-8");
+    assert.strictEqual(settings.load().keepJobs, 0, "the old default becomes keep everything");
+    const persisted = JSON.parse(fs.readFileSync(settings.settingsPath(), "utf-8"));
+    assert.strictEqual(persisted.keepJobsMigrated, true, "the migration is recorded on disk");
+
+    // Once the user picks a number, it is respected from then on.
+    settings.save(Object.assign(settings.load(), { keepJobs: 10 }));
+    assert.strictEqual(settings.load().keepJobs, 10);
+
+    // A deliberate non-default choice from an older file is never touched.
+    fs.writeFileSync(settings.settingsPath(), JSON.stringify({ keepJobs: 25 }), "utf-8");
+    assert.strictEqual(settings.load().keepJobs, 25);
+  } finally {
+    settings.settingsPath = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("settings keep the video-only mode and still reject unknown modes", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabtify-settings-"));
   const saved = settings.settingsPath;
   settings.settingsPath = () => path.join(dir, "settings.json");
   try {
     const before = settings.load();
-    assert.strictEqual(before.noAudio, false);
-    settings.save(Object.assign({}, before, { noAudio: true }));
-    assert.strictEqual(settings.load().noAudio, true);
-    settings.save(Object.assign({}, before, { noAudio: "yes" }));
-    assert.strictEqual(settings.load().noAudio, false);
+    settings.save(Object.assign({}, before, { mode: "video-silent" }));
+    assert.strictEqual(settings.load().mode, "video-silent");
+    settings.save(Object.assign({}, before, { mode: "video-noaudio" }));
+    assert.strictEqual(settings.load().mode, "video");
   } finally {
     settings.settingsPath = saved;
     fs.rmSync(dir, { recursive: true, force: true });

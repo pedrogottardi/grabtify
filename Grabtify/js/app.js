@@ -23,7 +23,6 @@
     preset: $("preset"),
     convert: $("convert"),
     autoEncode: $("autoEncode"),
-    noAudio: $("noAudio"),
     insertMode: $("insertMode"),
     language: $("language"),
     outDir: $("outDir"),
@@ -140,7 +139,12 @@
       n.hidden = mode !== "audio";
     });
     if (el.effect) el.effect.disabled = mode === "audio";
-    applyNoAudio();
+    // A video-only job carries no soundtrack, so the audio effect would have
+    // nothing to process (and would force a pointless re-encode). Same for the
+    // MP3 mode, where the audio effect lives in the manual controls.
+    if (el.audioEffect) {
+      el.audioEffect.disabled = mode === "audio" || mode === "video-silent";
+    }
   }
 
   // The video effect overrides the grab-tab encoding pre-sets, so the Max
@@ -149,15 +153,6 @@
     if (!el.effect) return;
     const locked = el.effect.value !== "off" && el.mode.value !== "audio";
     el.quality.disabled = locked;
-  }
-
-  // "No audio" produces a video-only file, so an audio effect would have
-  // nothing to process (and would force a pointless re-encode): the dropdown is
-  // locked while the option is on. It only applies to video mode.
-  function applyNoAudio() {
-    if (!el.audioEffect) return;
-    el.audioEffect.disabled = !!(el.noAudio && el.noAudio.checked) &&
-      el.mode.value !== "audio";
   }
 
   // Cached DOM nodes for the inline progress bar — created once, updated in
@@ -396,7 +391,8 @@
     document.querySelectorAll(".rig-row").forEach((row) => {
       const st = row.querySelector(".rig-state");
       if (!st) return;
-      if (row.classList.contains("bad")) st.textContent = t("status.missing");
+      if (row.dataset.value) st.textContent = row.dataset.value;
+      else if (row.classList.contains("bad")) st.textContent = t("status.missing");
       else if (row.classList.contains("ok")) st.textContent = t("status.ready");
       else st.textContent = t("status.checking");
       if (row.dataset.tip) row.title = row.dataset.tip;
@@ -458,6 +454,13 @@
     if (about) about.textContent = label;
     const status = $("statusVersion");
     if (status) status.textContent = label;
+    // The System check list shows the running plugin version next to the tool
+    // versions, so "what am I on?" is answered where the user looks.
+    const row = $("rigGrabtify");
+    if (row) {
+      row.dataset.value = "v" + version;
+      setToken("stGrabtify", version !== "0", label);
+    }
   }
 
   function applyGpuStatus(gpu) {
@@ -712,7 +715,6 @@
     el.outDir.value = cfg.settings.outDir;
     el.convert.checked = !!cfg.settings.convert;
     el.autoEncode.checked = cfg.settings.autoEncode !== false;
-    if (el.noAudio) el.noAudio.checked = !!cfg.settings.noAudio;
     el.verboseLog.checked = !!cfg.settings.verboseLog;
     el.preset.disabled = !el.convert.checked;
     applyMode(el.mode.value);
@@ -858,7 +860,6 @@
       outDir: el.outDir.value,
       convert: el.convert.checked,
       autoEncode: el.autoEncode.checked,
-      noAudio: !!(el.noAudio && el.noAudio.checked),
       effect: el.effect.value,
       audioEffect: el.audioEffect.value,
       gpuEncode: el.gpuEncode.value,
@@ -891,7 +892,7 @@
   // ------------------------------------------------------------- run flow ---
   function setFormEnabled(enabled) {
     const ids = ["url", "timeIn", "timeOut", "mode", "trimMethod", "quality",
-                 "audioQuality", "preset", "convert", "autoEncode", "noAudio", "insertMode",
+                 "audioQuality", "preset", "convert", "autoEncode", "insertMode",
                  "outDir", "browseBtn", "goBtn", "clearTcBtn"];
     for (const id of ids) {
       const n = $(id);
@@ -941,7 +942,7 @@
     const mode = el.mode.value === "audio" ? "audio" : "video";
 
     const autoEncode = el.autoEncode.checked;
-    const noAudio = mode !== "audio" && !!(el.noAudio && el.noAudio.checked);
+    const noAudio = el.mode.value === "video-silent";
     let convert = !autoEncode && el.convert.checked;
     if (!autoEncode && mode !== "audio" && (tIn || tOut) &&
         el.trimMethod.value === "ffmpeg" && !convert) {
@@ -1103,14 +1104,6 @@
     resetRail();
     saveSettings();
   });
-
-  if (el.noAudio) {
-    el.noAudio.addEventListener("change", () => {
-      applyNoAudio();
-      resetRail();
-      saveSettings();
-    });
-  }
 
   el.mode.addEventListener("change", () => {
     applyMode(el.mode.value);
