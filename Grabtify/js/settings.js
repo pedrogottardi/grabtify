@@ -21,10 +21,12 @@ const DEFAULTS = {
   outDir: "",
   convert: false,
   autoEncode: true,
+  noAudio: false,
   effect: "off",
   audioEffect: "off",
   gpuEncode: "auto",
   verboseLog: false,
+  keepJobs: 10,
   language: "en",
   updateCheckAt: 0,
   updateSnoozeUntil: 0,
@@ -100,6 +102,15 @@ const AUDIO_EFFECTS = [
   ["reverse", "af.reverse"],
 ];
 
+// How many finished downloads to keep in the output folder. 0 = keep all.
+// Only files this plugin recorded are ever pruned (see js/retention.js).
+const KEEP_JOBS = [
+  [5, "keep.5"],
+  [10, "keep.10"],
+  [25, "keep.25"],
+  [0, "keep.all"],
+];
+
 const LANGUAGES = [
   ["en", "lang.en"],
   ["pt-BR", "lang.ptBR"],
@@ -148,7 +159,10 @@ function load() {
   }
   if (!out.outDir) out.outDir = defaultOutDir();
   if (typeof out.autoEncode !== "boolean") out.autoEncode = true;
+  if (typeof out.noAudio !== "boolean") out.noAudio = false;
   if (typeof out.verboseLog !== "boolean") out.verboseLog = false;
+  if (!KEEP_JOBS.some((k) => k[0] === Number(out.keepJobs))) out.keepJobs = DEFAULTS.keepJobs;
+  else out.keepJobs = Number(out.keepJobs);
   if (!LANGUAGES.some((l) => l[0] === out.language)) out.language = DEFAULTS.language;
   // Guard against stale values saved by older versions (old HandBrake preset
   // names, etc.) so the panel never shows an empty dropdown.
@@ -186,6 +200,7 @@ module.exports = {
   TRIM_METHODS,
   EFFECTS,
   AUDIO_EFFECTS,
+  KEEP_JOBS,
   LANGUAGES,
   GPU_ENCODE_MODES,
   defaultOutDir,

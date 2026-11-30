@@ -74,20 +74,20 @@ audio mode, encode-time trim, or an effect) or the file uses an unusual codec.
 | **Core** | One-click grab • Quality cap (best/2160p/1440p/1080p/720p) • Audio-only MP3 (128/192/320 kbps) • Optional trim (download-time fast cut or encode-time precise cut) • Optional re-encode (Good/Balanced/Fast) • 3 insert modes (playhead, append, bin-only) • Live progress with cancel • Bilingual (EN/PT-BR) |
 | **Experimental Effects** | **10 Video**: Datamosh (smear/true), Glitch/RGB split, VHS, Pixel, Tiny 240p, Posterize, Noir, CRT scanlines, Motion trails • **10 Audio**: Echo, Reverb, Radio, Nightcore, Deep, Bass boost, Tremolo, Bitcrush, Reverse • All force re-encode, apply in both video & audio modes |
 | **GPU Acceleration** | NVIDIA NVENC (`h264_nvenc`) with **Auto** (default, detects GPU), **On** (force), **Off** (CPU). Auto-fallback to CPU. 3–5× faster on modern GPUs. |
-| **Binary Auto-Updates** | In-app updater for yt-dlp, ffmpeg/ffprobe, deno. Checks GitHub/Gyan.dev, downloads, applies via UAC. Windows only. Respects 24h snooze. |
+| **Binary Auto-Updates** | In-app updater for yt-dlp, ffmpeg/ffprobe, deno. Checks GitHub/Gyan.dev, downloads, verifies the new binary and rolls back if it does not start. No UAC needed (tools live in `%LOCALAPPDATA%`). Windows only. Respects 24h snooze. |
 
 ## ✅ Requirements
 
 - **Windows 10 or 11**
 - **DaVinci Resolve Studio ≥ 19.0.2**
-- **Internet on first install** — downloads yt-dlp, ffmpeg, ffprobe, deno into `bin\win\`
+- **Internet on first install** — downloads yt-dlp, ffmpeg, ffprobe, deno into `%LOCALAPPDATA%Grabtifyin`
 - **Administrator rights once** (writes to `C:\ProgramData\Blackmagic Design`)
 - **NVIDIA GPU (optional)** — for NVENC hardware encoding; falls back to CPU automatically
 
 ## 📦 Install
 
 1. **Download the release zip** and extract it anywhere.
-2. **Run `install.bat`.** Accept UAC. It checks system, copies plugin to Resolve's Workflow Integration folder, locates `WorkflowIntegration.node`, downloads tools to `bin\win\` if missing.
+2. **Run `install.bat`.** Accept UAC. It checks system, copies plugin to Resolve's Workflow Integration folder, locates `WorkflowIntegration.node`, downloads tools to `%LOCALAPPDATA%Grabtifyin` if missing.
 3. **In Resolve Studio**, open **Workspace → Workflow Integrations → Grabtify**.
 
 Re-run `install.bat` anytime to update or after moving Resolve — it's idempotent.
@@ -98,7 +98,7 @@ Re-run `install.bat` anytime to update or after moving Resolve — it's idempote
 1. Close DaVinci Resolve.
 2. Copy the contents of the `Grabtify\` folder to `C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.grabtify.plugin` (exact folder name required). Files: `manifest.xml`, `package.json`, `index.html`, `main.js`, `preload.js`, `assets/` (includes `newico.png`, `header.png`, `cursor/`), `css/`, `js/`, `bin/`.
 3. Ensure `WorkflowIntegration.node` sits next to `main.js` (get from Help → Documentation → Developer → "Workflow Integration Plugins" if missing).
-4. Install tools to `bin\win\` or PATH: yt-dlp.exe, ffmpeg.exe, ffprobe.exe, deno.exe.
+4. Install tools to `%LOCALAPPDATA%Grabtifyin` or PATH: yt-dlp.exe, ffmpeg.exe, ffprobe.exe, deno.exe.
 5. Restart Resolve Studio.
 
 </details>
@@ -128,7 +128,7 @@ Open the gear icon. Persisted in `%APPDATA%\Grabtify\settings.json`:
 | **General** | Language (English / Português) |
 | **Video** | Trim timing (download vs encode) • Encode quality • Auto-encode • Always encode to MP4 • **Video effect** • **GPU acceleration (Auto/On/Off)** |
 | **Audio** | **Audio effect** |
-| **Storage** | Download folder (default `Documents\Grabtify`) |
+| **Storage** | Download folder (default `Documents\Grabtify`) • Keep the last 5/10/25 finished jobs, or everything (only files this plugin created are pruned) |
 | **System check** | Live status: Resolve, yt-dlp, ffmpeg, deno, GPU |
 | **Updates** | **Check for updates** button, version comparison, update logs |
 
@@ -148,7 +148,7 @@ Panel opened outside Resolve (double-clicking `main.js` won't work), or Resolve 
 
 <details>
 <summary><strong>yt-dlp / ffmpeg / deno chips are red</strong></summary>
-Installer downloads them to `bin\win\`. Antivirus may quarantine them — add exclusion, re-run `install.bat`, or install tools manually and let plugin pick them up from PATH.
+Installer downloads them to `%LOCALAPPDATA%Grabtifyin`. Antivirus may quarantine them — add exclusion, re-run `install.bat`, or install tools manually and let plugin pick them up from PATH.
 </details>
 
 <details>
@@ -172,8 +172,8 @@ Some effects (VHS, pixel, tiny240) degrade audio only when the source *has* audi
 </details>
 
 <details>
-<summary><strong>Update check: "The update prompt was cancelled or timed out"</strong></summary>
-UAC elevation prompt has a 2-minute timeout. Accept promptly, or re-run update check. Ensure you have administrator rights.
+<summary><strong>Update says the previous version was restored</strong></summary>
+The new binary downloaded but did not start, so Grabtify put the previous one back — the tool keeps working. Common causes: antivirus quarantine, a blocked network filter serving an error page, or a release that needs a newer Windows. Try again later; if it keeps happening, install that tool manually into `%LOCALAPPDATA%\Grabtify\bin`.
 </details>
 
 ## 🔒 Privacy & Legal

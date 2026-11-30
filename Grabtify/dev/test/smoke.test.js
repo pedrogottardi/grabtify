@@ -1046,3 +1046,94 @@ test("encode job emit events differ between concise and verbose modes", { skip: 
   // Cleanup
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("buildFormat without audio never asks for an audio stream", () => {
+  const f = pipeline.buildFormat("1080", true);
+  assert.ok(f.indexOf("+ba") === -1, "no audio in the selector");
+  assert.ok(f.indexOf("bv[height<=?1080]") === 0, "prefers a 1080 video-only format");
+  assert.ok(f.indexOf("/b[height<=?1080]") !== -1, "keeps a muxed fallback for sites that need it");
+  assert.strictEqual(pipeline.buildFormat("best", true).indexOf("[height"), -1);
+  // The normal path is untouched.
+  assert.ok(pipeline.buildFormat("720").indexOf("+ba") !== -1);
+});
+
+test("settings noAudio defaults off, round-trips, and normalizes junk", () => {
+  assert.strictEqual(settings.DEFAULTS.noAudio, false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabtify-settings-"));
+  const saved = settings.settingsPath;
+  settings.settingsPath = () => path.join(dir, "settings.json");
+  try {
+    const before = settings.load();
+    assert.strictEqual(before.noAudio, false);
+    settings.save(Object.assign({}, before, { noAudio: true }));
+    assert.strictEqual(settings.load().noAudio, true);
+    settings.save(Object.assign({}, before, { noAudio: "yes" }));
+    assert.strictEqual(settings.load().noAudio, false);
+  } finally {
+    settings.settingsPath = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("main.js start-job maps no_audio into jobOpts", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "..", "main.js"), "utf-8");
+  const block = src.split("grabtify:start-job")[1] || "";
+  assert.ok(/\n\s*no_audio: !!opts\.no_audio,/.test(block), "start-job must map no_audio");
+});
+
+test("package.json and manifest.xml declare the same version", () => {
+  const root = path.join(__dirname, "..", "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf-8"));
+  const manifest = fs.readFileSync(path.join(root, "manifest.xml"), "utf-8");
+  const m = /<Version>([^<]+)<\/Version>/.exec(manifest);
+  assert.ok(m, "manifest.xml must declare <Version>");
+  assert.strictEqual(m[1].trim(), String(pkg.version).trim());
+  assert.ok(/^\d+\.\d+(\.\d+)?$/.test(String(pkg.version)), "version must be numeric");
+});
+
+test("no-audio encode drops the soundtrack (needs ffmpeg)", { skip: !tools.checkTool("ffmpeg").ok }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabtify-silent-"));
+  const src = path.join(dir, "src.mp4");
+  const st = require("node:child_process").spawnSync(tools.resolveTool("ffmpeg").cmd,
+    ["-y", "-hide_banner", "-loglevel", "error",
+     "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=1.5",
+     "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+     "-c:a", "aac", "-shortest", src],
+    { encoding: "utf-8", windowsHide: true });
+  assert.strictEqual(st.status, 0, "test clip must be created");
+  const cancelState = { cancelled: false, child: null };
+  try {
+    const out = await pipeline.encode(src,
+      { mode: "video", no_audio: true, auto_encode: true },
+      cancelState, () => {});
+    assert.ok(/\.mp4$/.test(out), "video mode produces an mp4");
+    assert.strictEqual(tools.mediaHasAudio(out), false, "output has no audio stream");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("stripAudio copies the picture and removes the soundtrack (needs ffmpeg)", { skip: !tools.checkTool("ffmpeg").ok }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grabtify-strip-"));
+  const src = path.join(dir, "muxed.mp4");
+  const st = require("node:child_process").spawnSync(tools.resolveTool("ffmpeg").cmd,
+    ["-y", "-hide_banner", "-loglevel", "error",
+     "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=1.5",
+     "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+     "-c:a", "aac", "-shortest", src],
+    { encoding: "utf-8", windowsHide: true });
+  assert.strictEqual(st.status, 0, "test clip must be created");
+  assert.strictEqual(tools.mediaHasAudio(src), true, "source starts with audio");
+  const cancelState = { cancelled: false, child: null };
+  try {
+    const out = await pipeline.stripAudio(src, {}, cancelState, () => {});
+    assert.ok(/-silent\.mp4$/.test(out), "silent file keeps the container");
+    assert.ok(fs.existsSync(out), "silent file exists");
+    assert.strictEqual(tools.mediaHasAudio(out), false, "silent file has no audio stream");
+    assert.strictEqual(fs.existsSync(src), false, "the muxed source is removed");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,17 @@
+# Grabtify — command-line tool manifest.
+#
+# Single source of truth for install.bat AND js/updater.js: the installer and
+# the in-app updater both read this file, so a URL only ever changes here.
+#
+# Format (one tool per line, pipe separated):
+#   id | kind | url | fallback | zip (1/0) | files (comma separated)
+#
+#   url      primary download. {ver} is replaced with the latest version.
+#   fallback optional second source, tried when url fails. {ver} allowed.
+#   files    names placed in the tools folder (the zip is searched recursively,
+#            so nested layouts like ffmpeg-<ver>-essentials_build/bin work).
+#
+# Lines starting with # are ignored.
+yt-dlp|yt-dlp|https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe||0|yt-dlp.exe
+deno|deno|https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip|https://dl.deno.land/release/{ver}/deno-x86_64-pc-windows-msvc.zip|1|deno.exe
+ffmpeg|ffmpeg|https://github.com/GyanD/codexffmpeg/releases/download/{ver}/ffmpeg-{ver}-essentials_build.zip|https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip|1|ffmpeg.exe,ffprobe.exe

@@ -29,8 +29,20 @@ function pluginRoot() {
   return path.join(__dirname, "..");
 }
 
+// Legacy location: tools downloaded by older installers live inside the plugin
+// folder (ProgramData, needs admin to write).
 function binDir() {
   return path.join(pluginRoot(), "bin", IS_WIN ? "win" : "mac");
+}
+
+// Per-user tools folder. The plugin itself must stay in Resolve's Workflow
+// Integration Plugins folder, but the binaries it spawns can live anywhere;
+// keeping them in the user's own profile means updates never need UAC.
+function toolsDir() {
+  const base = IS_WIN
+    ? process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local")
+    : path.join(os.homedir(), "Library", "Application Support");
+  return path.join(base, "Grabtify", "bin");
 }
 
 function exe(base) {
@@ -39,6 +51,12 @@ function exe(base) {
 
 function resolveTool(base) {
   const name = exe(base);
+  // User folder first: it is where updates land, so a refreshed tool always
+  // wins over a stale copy an older installer left inside the plugin folder.
+  const user = path.join(toolsDir(), name);
+  if (fs.existsSync(user)) {
+    return { cmd: user, bundled: true, label: "Installed" };
+  }
   const plat = path.join(binDir(), name);
   if (fs.existsSync(plat)) {
     return { cmd: plat, bundled: true, label: "Bundled" };
@@ -63,14 +81,20 @@ function toolHint(base) {
   return t("tools.hintMac", [base]);
 }
 
+// ffprobe ships inside the ffmpeg package but only accepts the single-dash
+// form: asking it for --version exits non-zero, which would look like a broken
+// binary and trigger a pointless rollback.
 function toolVersionArgs(base) {
-  return base === "ffmpeg" ? ["-version"] : ["--version"];
+  return base === "ffmpeg" || base === "ffprobe" ? ["-version"] : ["--version"];
 }
 
-function checkTool(base) {
-  const tool = resolveTool(base);
+// Runs one concrete executable to prove it starts. checkTool() picks a tool by
+// name; the updater calls this for the exact file it swapped in, so every file
+// of a package (ffmpeg.exe and ffprobe.exe) gets verified rather than only the
+// one resolveTool() would find first.
+function checkPath(cmd, base) {
   try {
-    const out = spawnSync(tool.cmd, toolVersionArgs(base), {
+    const out = spawnSync(cmd, toolVersionArgs(base), {
       encoding: "utf-8",
       windowsHide: true,
       timeout: 15000,
@@ -81,6 +105,10 @@ function checkTool(base) {
   } catch (e) {
     return { ok: false, version: "", err: String(e && e.message ? e.message : e) };
   }
+}
+
+function checkTool(base) {
+  return checkPath(resolveTool(base).cmd, base);
 }
 
 function quickCheckAll() {
@@ -430,9 +458,11 @@ function newestMediaFile(directory, sinceMs, allowExisting) {
 module.exports = {
   pluginRoot,
   binDir,
+  toolsDir,
   resolveTool,
   toolHint,
   checkTool,
+  checkPath,
   quickCheckAll,
   mediaDuration,
   mediaHasAudio,

@@ -23,6 +23,7 @@
     preset: $("preset"),
     convert: $("convert"),
     autoEncode: $("autoEncode"),
+    noAudio: $("noAudio"),
     insertMode: $("insertMode"),
     language: $("language"),
     outDir: $("outDir"),
@@ -42,6 +43,8 @@
     audioEffect: $("audioEffect"),
     gpuEncode: $("gpuEncode"),
     verboseLog: $("verboseLog"),
+    keepJobs: $("keepJobs"),
+    fixBtn: $("fixBtn"),
   };
 
   const state = {
@@ -55,6 +58,7 @@
     pastedTitle: null,
     titleFetching: false,
     updateTools: null,
+    pluginUpdate: null,
     updating: false,
   };
 
@@ -136,6 +140,7 @@
       n.hidden = mode !== "audio";
     });
     if (el.effect) el.effect.disabled = mode === "audio";
+    applyNoAudio();
   }
 
   // The video effect overrides the grab-tab encoding pre-sets, so the Max
@@ -144,6 +149,15 @@
     if (!el.effect) return;
     const locked = el.effect.value !== "off" && el.mode.value !== "audio";
     el.quality.disabled = locked;
+  }
+
+  // "No audio" produces a video-only file, so an audio effect would have
+  // nothing to process (and would force a pointless re-encode): the dropdown is
+  // locked while the option is on. It only applies to video mode.
+  function applyNoAudio() {
+    if (!el.audioEffect) return;
+    el.audioEffect.disabled = !!(el.noAudio && el.noAudio.checked) &&
+      el.mode.value !== "audio";
   }
 
   // Cached DOM nodes for the inline progress bar — created once, updated in
@@ -348,6 +362,7 @@
         break;
       case "finish":
         finishRun(ev.ok, ev.message);
+        showStaleFix(ev.staleTool);
         break;
       case "tools":
         applyToolStatus(ev.tools);
@@ -357,7 +372,7 @@
         buttonFeedback($("recheckResolveBtn"), ev.ok ? t("settings.rechecked") : t("tools.failed"));
         break;
       case "updates":
-        renderUpdates(ev.tools);
+        renderUpdates(ev.tools, ev.plugin);
         break;
       case "updateProgress":
         updateUpdateRow(ev.tool, ev.state, ev.pct);
@@ -434,6 +449,17 @@
     setToken("stResolve", ok, message || "");
   }
 
+  // The About tab and the status bar show the running version, read from the
+  // plugin's package.json so a release bumps it in one place.
+  function applyVersion(version) {
+    if (!version) return;
+    const label = "Grabtify v" + version;
+    const about = $("aboutVersion");
+    if (about) about.textContent = label;
+    const status = $("statusVersion");
+    if (status) status.textContent = label;
+  }
+
   function applyGpuStatus(gpu) {
     if (!gpu) return;
     const tip = gpu.available
@@ -456,7 +482,7 @@
       if (!st) return;
       st.classList.remove("downloading", "done", "failed");
       if (state === "downloading") {
-        st.textContent = t("updates.stateDownloading", [pct == null ? 0 : pct]);
+        st.textContent = t("updates.stateDownloading", [pct == null ? 0 : Math.round(pct)]);
         st.classList.add("downloading");
       } else if (state === "extracting") {
         st.textContent = t("updates.stateExtracting");
@@ -474,18 +500,81 @@
     }
   }
 
-  function renderUpdates(tools) {
-    if (!tools || !Array.isArray(tools)) return;
-    state.updateTools = tools;
-    const outdated = tools.filter((tool) => tool.outdated);
-    if (!outdated.length) {
+  // One row for the plugin's own release, above the tool rows. It carries its
+  // own button because installing it is a different operation: it downloads the
+  // release and opens the installer inside it elevated.
+  function pluginUpdateRow(pl) {
+    const li = document.createElement("li");
+    li.className = "upd-row outdated";
+    li.dataset.tool = "__plugin";
+
+    const name = document.createElement("span");
+    name.className = "upd-name";
+    name.textContent = "Grabtify";
+
+    const vers = document.createElement("span");
+    vers.className = "upd-vers";
+    vers.textContent = (pl.installed || "?") + " → " + (pl.latest || "?");
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm";
+    btn.textContent = t("updates.updateNow");
+    btn.addEventListener("click", () => startPluginUpdate(btn));
+
+    li.appendChild(name);
+    li.appendChild(vers);
+    li.appendChild(btn);
+    return li;
+  }
+
+  // Downloads the new plugin release and opens its installer elevated. Called
+  // from the plugin row only, so a tool round never triggers an install.
+  let pluginUpdating = false;
+  function startPluginUpdate(btn) {
+    const api = bridge();
+    if (!api || !api.updatePlugin || pluginUpdating || state.running) return;
+    pluginUpdating = true;
+    btn.disabled = true;
+    btn.textContent = t("updates.stateDownloading", [0]);
+    api.updatePlugin().then((res) => {
+      pluginUpdating = false;
+      if (res && res.ok) {
+        btn.textContent = t("updates.stateDone");
+        log(t("updates.pluginStarted"), "ok");
+        hideUpdates();
+      } else {
+        btn.disabled = false;
+        btn.textContent = t("updates.updateNow");
+        log(t("updates.pluginFailed", [res && res.err ? res.err : t("tools.failed")]), "err");
+      }
+    }).catch((e) => {
+      pluginUpdating = false;
+      btn.disabled = false;
+      btn.textContent = t("updates.updateNow");
+      log(t("updates.pluginFailed", [e && e.message ? e.message : e]), "err");
+    });
+  }
+
+  // `plugin` is left out of the tool-only refreshes that follow an update, so an
+  // undefined value keeps the entry already known instead of dropping it.
+  function renderUpdates(tools, plugin) {
+    if (Array.isArray(tools)) state.updateTools = tools;
+    if (plugin !== undefined) state.pluginUpdate = plugin;
+    const list = state.updateTools;
+    const pl = state.pluginUpdate;
+    const pluginOutdated = !!(pl && pl.outdated);
+    const outdated = (list || []).filter((tool) => tool.outdated);
+    if (!list && !pluginOutdated) return;
+    if (!outdated.length && !pluginOutdated) {
       hideUpdates();
       return;
     }
     const ul = el.updatesList;
     if (!ul) return;
     ul.innerHTML = "";
-    for (const tool of tools) {
+    if (pluginOutdated) ul.appendChild(pluginUpdateRow(pl));
+    for (const tool of list || []) {
       const li = document.createElement("li");
       li.className = "upd-row" + (tool.outdated ? " outdated" : "");
       li.dataset.tool = tool.id;
@@ -512,9 +601,26 @@
       li.appendChild(st);
       ul.appendChild(li);
     }
+    const note = $("pluginNote");
+    if (note) note.hidden = !pluginOutdated;
     el.updatesModal.removeAttribute("hidden");
     if (el.updNowBtn) el.updNowBtn.disabled = state.updating || state.running;
     if (el.updLaterBtn) el.updLaterBtn.disabled = state.updating;
+  }
+
+  // A failed download whose cause is an outdated yt-dlp offers the fix right
+  // there: the updater already knows how to replace it.
+  function showStaleFix(toolId) {
+    const btn = el.fixBtn;
+    if (!btn) return;
+    if (!toolId) {
+      btn.setAttribute("hidden", "");
+      btn.dataset.tool = "";
+      return;
+    }
+    btn.dataset.tool = toolId;
+    btn.textContent = t("job.fixYtdlp", [toolId]);
+    btn.removeAttribute("hidden");
   }
 
   function wireUpdateUi() {
@@ -527,9 +633,10 @@
         api.checkUpdates({ explicit: true })
           .then((res) => {
             let outdated = false;
-            if (res && res.tools) {
-              renderUpdates(res.tools);
-              outdated = res.tools.some((tool) => tool.outdated);
+            if (res && (res.tools || res.plugin)) {
+              renderUpdates(res.tools, res.plugin);
+              outdated = !!((res.tools || []).some((tool) => tool.outdated) ||
+                (res.plugin && res.plugin.outdated));
               if (!outdated) log(t("updates.noUpdate"), "ok");
             } else if (res && res.skipped) {
               log(t("updates.noUpdate"), "ok");
@@ -601,9 +708,11 @@
     fillSelect(el.effect, cfg.EFFECTS, cfg.settings.effect);
     fillSelect(el.audioEffect, cfg.AUDIO_EFFECTS, cfg.settings.audioEffect);
     fillSelect(el.gpuEncode, cfg.GPU_ENCODE_MODES, cfg.settings.gpuEncode);
+    fillSelect(el.keepJobs, cfg.KEEP_JOBS, cfg.settings.keepJobs);
     el.outDir.value = cfg.settings.outDir;
     el.convert.checked = !!cfg.settings.convert;
     el.autoEncode.checked = cfg.settings.autoEncode !== false;
+    if (el.noAudio) el.noAudio.checked = !!cfg.settings.noAudio;
     el.verboseLog.checked = !!cfg.settings.verboseLog;
     el.preset.disabled = !el.convert.checked;
     applyMode(el.mode.value);
@@ -749,10 +858,12 @@
       outDir: el.outDir.value,
       convert: el.convert.checked,
       autoEncode: el.autoEncode.checked,
+      noAudio: !!(el.noAudio && el.noAudio.checked),
       effect: el.effect.value,
       audioEffect: el.audioEffect.value,
       gpuEncode: el.gpuEncode.value,
       verboseLog: el.verboseLog.checked,
+      keepJobs: Number(el.keepJobs.value),
       language: el.language.value,
     };
   }
@@ -780,7 +891,7 @@
   // ------------------------------------------------------------- run flow ---
   function setFormEnabled(enabled) {
     const ids = ["url", "timeIn", "timeOut", "mode", "trimMethod", "quality",
-                 "audioQuality", "preset", "convert", "autoEncode", "insertMode",
+                 "audioQuality", "preset", "convert", "autoEncode", "noAudio", "insertMode",
                  "outDir", "browseBtn", "goBtn", "clearTcBtn"];
     for (const id of ids) {
       const n = $(id);
@@ -830,6 +941,7 @@
     const mode = el.mode.value === "audio" ? "audio" : "video";
 
     const autoEncode = el.autoEncode.checked;
+    const noAudio = mode !== "audio" && !!(el.noAudio && el.noAudio.checked);
     let convert = !autoEncode && el.convert.checked;
     if (!autoEncode && mode !== "audio" && (tIn || tOut) &&
         el.trimMethod.value === "ffmpeg" && !convert) {
@@ -842,6 +954,7 @@
     const opts = {
       url: el.url.value.trim(),
       mode: mode,
+      no_audio: noAudio,
       time_in: tIn,
       time_out: tOut,
       trim: !!(tIn || tOut),
@@ -867,7 +980,7 @@
     // Audio effects need the encode stage too (ffmpeg -af chain) and apply in
     // both video and audio modes, so they force the re-encode as well.
     const afx = el.audioEffect ? el.audioEffect.value : "off";
-    if (afx !== "off") {
+    if (afx !== "off" && !noAudio) {
       opts.audio_effect = afx;
       opts.convert = true;
       opts.auto_encode = true;
@@ -875,6 +988,7 @@
 
     saveSettings();
     resetRail();
+    showStaleFix(null);
     state.running = true;
     document.body.classList.add("busy");
     state.doneMsg = null;
@@ -990,6 +1104,14 @@
     saveSettings();
   });
 
+  if (el.noAudio) {
+    el.noAudio.addEventListener("change", () => {
+      applyNoAudio();
+      resetRail();
+      saveSettings();
+    });
+  }
+
   el.mode.addEventListener("change", () => {
     applyMode(el.mode.value);
     applyEffectDisabled();
@@ -1017,6 +1139,29 @@
     resetRail();
   });
   el.outDir.addEventListener("change", saveSettings);
+  el.keepJobs.addEventListener("change", saveSettings);
+
+  // "Update yt-dlp now" shown after a failure that a newer yt-dlp would fix.
+  if (el.fixBtn) {
+    el.fixBtn.addEventListener("click", () => {
+      const api = bridge();
+      const tool = el.fixBtn.dataset.tool;
+      if (!api || !api.updateTools || !tool) return;
+      el.fixBtn.disabled = true;
+      el.fixBtn.textContent = t("updates.stateApplying");
+      api.updateTools([tool])
+        .then(() => {
+          showStaleFix(null);
+          log(t("updates.stateDone"), "ok");
+        })
+        .catch((e) => {
+          log(t("updates.stateFailed") + ": " + (e && e.message ? e.message : e), "err");
+        })
+        .then(() => {
+          el.fixBtn.disabled = false;
+        });
+    });
+  }
 
   // Field errors clear as you type.
   for (const id of ["url", "timeIn", "timeOut"]) {
@@ -1134,7 +1279,7 @@
     if (!api || !api.checkUpdates) return;
     api.checkUpdates({ auto: true })
       .then((res) => {
-        if (res && res.tools) renderUpdates(res.tools);
+        if (res && (res.tools || res.plugin)) renderUpdates(res.tools, res.plugin);
       })
       .catch(() => {});
   }
@@ -1160,6 +1305,7 @@
         if (cfg.tools) applyToolStatus(cfg.tools);
         applyResolveStatus(cfg.resolve_ok, cfg.resolve_msg);
         applyGpuStatus(cfg.gpu);
+        applyVersion(cfg.pluginVersion);
         applyLanguage();
         renderStatus();
         log(t("boot.ready"));

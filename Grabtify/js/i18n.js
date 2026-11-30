@@ -45,6 +45,8 @@
       "form.clearTitle": "Clear the in/out points",
       "form.maxQuality": "Quality",
       "form.audioQuality": "Audio quality",
+      "form.noAudio": "No audio (video only)",
+      "form.noAudioNote": "Download and import the clip without a soundtrack.",
       "form.insertAt": "Insert clip at",
       "form.encodeNotice": "→ \"Encode to MP4\" will be turned on for this job",
       "form.experimental": "Experimental",
@@ -100,10 +102,17 @@
       "settings.kofi": "Buy me a coffee!",
       "settings.verboseLog": "Detailed log",
       "settings.verboseLogNote": "Shows full file paths and raw tool output.",
+      "settings.keepJobs": "Keep finished jobs",
+      "settings.keepJobsNote": "Older downloads made by this plugin are removed. " +
+        "Files it did not create are never touched.",
+      "keep.5": "Last 5 files",
+      "keep.10": "Last 10 files",
+      "keep.25": "Last 25 files",
+      "keep.all": "Keep everything",
 
       "updates.title": "Binary updates",
       "updates.sub": "Newer versions are available for the bundled tools.",
-      "updates.note": "Updating replaces the tools in bin\\win. You will be asked to confirm once.",
+      "updates.note": "Updating replaces the tools in %LOCALAPPDATA%\\Grabtify\\bin. No administrator prompt is needed.",
       "updates.updateNow": "Update now",
       "updates.later": "Later",
       "updates.upToDate": "up to date",
@@ -116,8 +125,14 @@
       "updates.stateFailed": "failed",
       "updates.noUpdate": "All bundled tools are up to date.",
       "updates.jobRunning": "A job is still running. Finish it before updating the tools.",
-      "updates.elevateTimeout": "The update prompt was cancelled or timed out.",
+      "updates.verifyFailed": "The new {0} did not start, so the previous version was restored. Details: {1}",
+      "updates.locked": "Could not replace {0} — it may be in use. Close DaVinci Resolve and try again ({1}).",
+      "updates.missingFile": "The {0} download did not contain the expected files.",
       "updates.macManual": "In-app updates are supported on Windows only.",
+      "updates.pluginNote": "Updating Grabtify itself replaces the plugin files in ProgramData, so Windows asks for administrator rights once.",
+      "updates.pluginStarted": "Update downloaded. Accept the UAC prompt, then close DaVinci Resolve when the installer asks — the new version loads on the next start.",
+      "updates.pluginFailed": "Could not start the Grabtify update: {0}",
+      "updates.pluginInstallerMissing": "The downloaded Grabtify package has no install.bat, so it cannot update itself. Download the new version from GitHub.",
 
       "console.jobLog": "Job log",
 
@@ -196,6 +211,9 @@
       "job.fetchingPct": "Fetching {0}%",
       "job.startYtdlp": "Could not start yt-dlp ({0}). {1}",
       "job.ytdlpExit": "yt-dlp exited with code {0}, see the log above.",
+      "job.ytdlpOutdated": "The site rejected this download. This usually means the bundled " +
+        "yt-dlp is out of date: update it and try again.",
+      "job.fixYtdlp": "Update {0} now",
       "job.instagramHint": " Instagram support lives inside yt-dlp and Instagram " +
         "changes its site often, so this usually means the bundled yt-dlp is out " +
         "of date. Refresh it and try again. Some reels also require being logged " +
@@ -223,6 +241,7 @@
       "job.savedTo": "Saved to: {0}",
       "job.convertingVideo": "Converting video…",
       "job.convertingAudio": "Converting to MP3…",
+      "job.removingAudio": "Removing the audio track…",
       "job.trimmingTo": "Cutting to {0}–{1}",
       "job.toolMissing": "A required tool could not be started. Reinstall Grabtify and try again.",
       "job.downloadFailed": "The download failed.",
@@ -309,6 +328,8 @@
       "form.clearTitle": "Limpar os pontos inicial/final",
       "form.maxQuality": "Qualidade",
       "form.audioQuality": "Qualidade do áudio",
+      "form.noAudio": "Sem áudio (só vídeo)",
+      "form.noAudioNote": "Baixa e importa o clipe sem trilha sonora.",
       "form.insertAt": "Inserir clipe em",
       "form.encodeNotice": "→ \"Encode para MP4\" será ativado neste trabalho",
       "form.experimental": "Experimental",
@@ -364,10 +385,17 @@
       "settings.kofi": "Me pague um café!",
       "settings.verboseLog": "Log detalhado",
       "settings.verboseLogNote": "Mostra caminhos completos e a saída bruta das ferramentas.",
+      "settings.keepJobs": "Manter trabalhos concluídos",
+      "settings.keepJobsNote": "Downloads mais antigos feitos por este plugin são removidos. " +
+        "Arquivos que ele não criou nunca são tocados.",
+      "keep.5": "Últimos 5 arquivos",
+      "keep.10": "Últimos 10 arquivos",
+      "keep.25": "Últimos 25 arquivos",
+      "keep.all": "Manter tudo",
 
       "updates.title": "Atualizações de binários",
       "updates.sub": "Há versões mais novas disponíveis para as ferramentas incluídas.",
-      "updates.note": "Atualizar substitui as ferramentas em bin\\win. Você confirmará uma vez.",
+      "updates.note": "Atualizar substitui as ferramentas em %LOCALAPPDATA%\\Grabtify\\bin. Não é preciso confirmar nada como administrador.",
       "updates.updateNow": "Atualizar agora",
       "updates.later": "Depois",
       "updates.upToDate": "em dia",
@@ -380,8 +408,14 @@
       "updates.stateFailed": "falhou",
       "updates.noUpdate": "Todas as ferramentas incluídas estão em dia.",
       "updates.jobRunning": "Ainda há um trabalho em execução. Termine-o antes de atualizar as ferramentas.",
-      "updates.elevateTimeout": "O prompt de atualização foi cancelado ou expirou.",
+      "updates.verifyFailed": "O novo {0} não iniciou, então a versão anterior foi restaurada. Detalhes: {1}",
+      "updates.locked": "Não foi possível substituir {0} — o arquivo pode estar em uso. Feche o DaVinci Resolve e tente de novo ({1}).",
+      "updates.missingFile": "O download de {0} não continha os arquivos esperados.",
       "updates.macManual": "A atualização dentro do plugin é suportada apenas no Windows.",
+      "updates.pluginNote": "Atualizar o próprio Grabtify substitui os arquivos do plugin em ProgramData, então o Windows pede permissão de administrador uma vez.",
+      "updates.pluginStarted": "Atualização baixada. Aceite o UAC e feche o DaVinci Resolve quando o instalador pedir — a nova versão carrega no próximo início.",
+      "updates.pluginFailed": "Não foi possível iniciar a atualização do Grabtify: {0}",
+      "updates.pluginInstallerMissing": "O pacote do Grabtify baixado não tem install.bat, então ele não consegue se atualizar. Baixe a nova versão pelo GitHub.",
 
       "console.jobLog": "Log do trabalho",
 
@@ -461,6 +495,9 @@
       "job.fetchingPct": "Buscando {0}%",
       "job.startYtdlp": "Não foi possível iniciar o yt-dlp ({0}). {1}",
       "job.ytdlpExit": "yt-dlp saiu com o código {0}; veja o log acima.",
+      "job.ytdlpOutdated": "O site recusou este download. Isso geralmente significa que o " +
+        "yt-dlp incluído está desatualizado: atualize-o e tente de novo.",
+      "job.fixYtdlp": "Atualizar {0} agora",
       "job.instagramHint": " O suporte a Instagram vive dentro do yt-dlp e o " +
         "Instagram muda o site com frequência, então isso geralmente significa " +
         "que o yt-dlp incluído está desatualizado. Atualize-o e tente de novo. " +
@@ -488,6 +525,7 @@
       "job.savedTo": "Salvo em: {0}",
       "job.convertingVideo": "Convertendo vídeo…",
       "job.convertingAudio": "Convertendo para MP3…",
+      "job.removingAudio": "Removendo a trilha de áudio…",
       "job.trimmingTo": "Cortando até {0}–{1}",
       "job.toolMissing": "Uma ferramenta necessária não pôde ser iniciada. Reinstale o Grabtify e tente de novo.",
       "job.downloadFailed": "O download falhou.",

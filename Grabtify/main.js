@@ -17,6 +17,8 @@ const toolsMod = require("./js/tools");
 const pipeline = require("./js/pipeline");
 const resolveApi = require("./js/resolve_api");
 const updater = require("./js/updater");
+const pluginUpdate = require("./js/plugin_update");
+const retention = require("./js/retention");
 const i18n = require("./js/i18n");
 
 function t(key, vars) {
@@ -116,10 +118,12 @@ function registerIpc() {
       PRESETS: settingsMod.PRESETS,
       EFFECTS: settingsMod.EFFECTS,
       AUDIO_EFFECTS: settingsMod.AUDIO_EFFECTS,
+      KEEP_JOBS: settingsMod.KEEP_JOBS,
       LANGUAGES: settingsMod.LANGUAGES,
       GPU_ENCODE_MODES: settingsMod.GPU_ENCODE_MODES,
       gpu: detectGpuCached(),
       tools: toolsMod.quickCheckAll(),
+      pluginVersion: pluginUpdate.currentVersion(),
       resolve_ok: rs.ok,
       resolve_msg: rs.message,
     };
@@ -181,12 +185,14 @@ function registerIpc() {
       auto_encode: opts.auto_encode === undefined ? true : !!opts.auto_encode,
       insert_mode: opts.insert_mode || settingsMod.DEFAULTS.insertMode,
       mode: opts.mode === "audio" ? "audio" : "video",
+      no_audio: !!opts.no_audio,
       audio_quality: opts.audio_quality || settingsMod.DEFAULTS.audioQuality,
       effect: opts.effect || settingsMod.DEFAULTS.effect,
       audio_effect: opts.audio_effect || settingsMod.DEFAULTS.audioEffect,
       gpu_encode: gpuEncodeForJob(settings),
       verbose_log: !!opts.verbose_log,
       out_dir: outDir,
+      keep_jobs: settings.keepJobs,
     };
 
     const cancelState = { cancelled: false, child: null };
@@ -205,6 +211,7 @@ function registerIpc() {
           type: "finish",
           ok: false,
           message: cancelled ? t("job.cancelled") : (error && error.message) || String(error),
+          staleTool: error && error.staleTool ? error.staleTool : null,
         });
       });
 
@@ -276,12 +283,17 @@ function registerIpc() {
         return { tools: null, skipped: "throttled" };
       }
     }
-    const tools = await updater.latestVersions();
+    // Both checks run together: the tools come from their own sources and the
+    // plugin from its GitHub release, and neither blocks the other.
+    const [tools, plugin] = await Promise.all([
+      updater.latestVersions(),
+      pluginUpdate.check(),
+    ]);
     const s = settingsMod.load();
     s.updateCheckAt = Date.now();
     settingsMod.save(s);
-    emit({ type: "updates", tools: tools });
-    return { tools: tools };
+    emit({ type: "updates", tools: tools, plugin: plugin });
+    return { tools: tools, plugin: plugin };
   });
 
   ipcMain.handle("grabtify:update-tools", async (_e, ids) => {
@@ -300,6 +312,21 @@ function registerIpc() {
     emit({ type: "updates", tools: fresh });
     emit({ type: "tools", tools: toolsMod.quickCheckAll() });
     return { ok: true, results: results };
+  });
+
+  // The plugin's own files live in ProgramData, so this is not a silent swap:
+  // it downloads the release and opens the installer inside it elevated.
+  ipcMain.handle("grabtify:update-plugin", async () => {
+    useLanguage();
+    if (activeJob) {
+      return { ok: false, err: t("updates.jobRunning") };
+    }
+    try {
+      const res = await pluginUpdate.install();
+      return { ok: true, version: res.version };
+    } catch (e) {
+      return { ok: false, err: String((e && e.message) || e) };
+    }
   });
 
   ipcMain.handle("grabtify:snooze-updates", () => {
@@ -366,6 +393,17 @@ app.whenReady().then(() => {
     } catch (e) {
       initResult = false;
     }
+  }
+
+  // Startup housekeeping: drop scratch files a cancelled job or a crashed
+  // update left in %TEMP% (only ones this plugin created, and only when old).
+  try {
+    retention.cleanupTemp();
+    // Tools folder: finish a rollback a crash interrupted and drop the .bak
+    // copies older builds left there permanently.
+    updater.sweepBackups(toolsMod.toolsDir());
+  } catch (e) {
+    // housekeeping must never block the panel
   }
 
   registerIpc();

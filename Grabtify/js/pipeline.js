@@ -13,6 +13,7 @@ const tools = require("./tools");
 const resolveApi = require("./resolve_api");
 const validation = require("./validation");
 const i18n = require("./i18n");
+const retention = require("./retention");
 
 function t(key, vars) {
   return i18n.t(key, vars);
@@ -28,8 +29,24 @@ function parseTimecode(v) {
   return validation.parseTimecode(v);
 }
 
-function buildFormat(q) {
+function buildFormat(q, noAudio) {
   const h = q === "best" ? "" : "[height<=?" + q + "]";
+  if (noAudio) {
+    // Video-only: no audio stream is fetched at all, which already saves the
+    // second download on sites that serve DASH. The muxed fallbacks are
+    // deliberate — some sites (Instagram, Twitch clips) only offer one muxed
+    // file, and a strict video-only selector would fail with "requested
+    // format is not available". download() strips the audio from those with a
+    // stream copy.
+    return (
+      "bv" + h + "[ext=mp4][vcodec^=avc1]" +
+      "/bv" + h +
+      "/bv*" + h + "[ext=mp4]" +
+      "/bv*" + h +
+      "/b" + h +
+      "/b"
+    );
+  }
   return (
     "bv*" + h + "[ext=mp4][vcodec^=avc1]+ba[ext=m4a]" +
     "/b" + h + "[ext=mp4]" +
@@ -82,6 +99,28 @@ function encodePct(line, totalDur) {
   const secs = parseOutTime(line);
   if (secs === null) return null;
   return Math.min(100, (secs / totalDur) * 100);
+}
+
+// yt-dlp reports a site change (or a missing JS runtime) through a handful of
+// recurring messages. When one of them shows up the fix is a newer yt-dlp, not
+// a retry, so the panel can offer a one-click update instead of a dead end.
+const STALE_YTDLP_SIGNATURES = [
+  /sign in to confirm you.?re not a bot/i,
+  /requested format is not available/i,
+  /(?:n|nsig)[-_ ]?sig (?:extraction|function|failed)/i,
+  /unrecognized arguments?: .*js-runtimes/i,
+  /no such option: .*js-runtimes/i,
+  /http error 403/i,
+  /unable to extract (?:initial )?(?:data|player|js)/i,
+];
+
+function classifyYtdlpFailure(text) {
+  const s = String(text || "");
+  if (!s) return null;
+  for (const re of STALE_YTDLP_SIGNATURES) {
+    if (re.test(s)) return "yt-dlp";
+  }
+  return null;
 }
 
 // ------------------------------------------------------- progress hooks ----
@@ -142,7 +181,9 @@ async function download(opts, cancelState, emit) {
 
   const yt = tools.resolveTool("yt-dlp");
   const isAudio = opts.mode === "audio";
-  const format = isAudio ? "ba[ext=m4a]/ba[ext=webm]/ba/b" : buildFormat(opts.quality);
+  const format = isAudio
+    ? "ba[ext=m4a]/ba[ext=webm]/ba/b"
+    : buildFormat(opts.quality, opts.no_audio);
   const args = [
     "--ignore-config",
     "--no-playlist",
@@ -173,6 +214,9 @@ async function download(opts, cancelState, emit) {
   const startedMs = Date.now();
   let finalFromMerger = null;
   let lastDestination = null;
+  // Raw output is only used to recognise a stale yt-dlp when the run fails;
+  // bounded so a chatty run cannot grow it without limit.
+  const captured = [];
 
   const mergerRe = /\[Merger\] Merging formats into "(.+)"/;
   const destRe = /\[download\] Destination: (.+)/;
@@ -180,6 +224,7 @@ async function download(opts, cancelState, emit) {
   const pctRe = /^\[download\]\s+(\d+(?:\.\d+)?)%/;
 
   function onLine(line) {
+    if (captured.length < 400) captured.push(line);
     let m = mergerRe.exec(line);
     if (m) { finalFromMerger = m[1]; return; }
 
@@ -225,7 +270,12 @@ async function download(opts, cancelState, emit) {
     if (isVerbose(opts) && (opts.url || "").toLowerCase().indexOf("instagram.com") !== -1) {
       msg += t("job.instagramHint");
     }
-    throw new Error(msg);
+    const err = new Error(msg);
+    if (classifyYtdlpFailure(captured.join("\n")) === "yt-dlp") {
+      err.staleTool = "yt-dlp";
+      err.message = t("job.ytdlpOutdated");
+    }
+    throw err;
   }
 
   const filePath = locateOutput(finalFromMerger || lastDestination, opts.out_dir, startedMs);
@@ -244,6 +294,12 @@ async function download(opts, cancelState, emit) {
   let finalFile = filePath;
   if (opts.trim && opts.trim_method === "download") {
     finalFile = await cutLocal(filePath, opts, cancelState, emit);
+  }
+  // The video-only selector normally yields a file with no audio stream. When
+  // the site only offered a muxed one, drop the soundtrack here, before the
+  // file can reach Resolve or the encode stage.
+  if (opts.no_audio && tools.mediaHasAudio(finalFile)) {
+    finalFile = await stripAudio(finalFile, opts, cancelState, emit);
   }
 
   setStage(emit, "fetch", "done", path.basename(finalFile));
@@ -515,6 +571,46 @@ async function runFfmpeg(ffmpeg, args, cancelState, opts) {
   }
 }
 
+// Removes the audio track without touching the picture: the video stream is
+// copied as-is into a new "-silent" file next to the input, so a muxed source
+// honours "No audio" with no re-encode and no quality loss. The source is
+// removed, matching the pipeline's "only the final file stays" rule. The
+// container is kept (webm stays webm): copying VP9 into MP4 would fail, and the
+// automatic encode stage already normalizes anything Resolve cannot take.
+async function stripAudio(inputFile, opts, cancelState, emit) {
+  const ffmpeg = tools.resolveTool("ffmpeg");
+  const ext = path.extname(inputFile) || ".mp4";
+  const stem = inputFile.replace(/\.[^.\\/]+$/, "");
+  let outFile = stem + "-silent" + ext;
+  let suffix = 2;
+  while (fs.existsSync(outFile)) {
+    outFile = stem + "-silent-" + suffix + ext;
+    suffix += 1;
+  }
+
+  setStage(emit, "fetch", "active", t("job.removingAudio"));
+  setProgress(emit, null, t("job.removingAudio"));
+  logVerbose(emit, opts, t("job.removingAudio"), "note");
+
+  const args = [
+    "-hide_banner", "-nostats", "-y",
+    "-i", inputFile,
+    "-map", "0:v:0",
+    "-c:v", "copy",
+    "-an",
+    outFile,
+  ];
+
+  const code = await runFfmpeg(ffmpeg, args, cancelState, opts);
+  if (cancelState.cancelled) throw new tools.JobCancelled();
+  if (code !== 0 || !fs.existsSync(outFile)) {
+    try { if (fs.existsSync(outFile)) fs.unlinkSync(outFile); } catch (e) {}
+    throw new Error(t("job.encodeFailed"));
+  }
+  try { fs.unlinkSync(inputFile); } catch (e) {}
+  return outFile;
+}
+
 // First half of the two-pass datamosh ("mosh"): re-encode the clip as
 // MPEG-4/Xvid with a huge GOP, few B-frames and no scene-cut keyframes. That
 // pushes every frame onto one long prediction chain and adds generational
@@ -592,9 +688,10 @@ async function encode(inputFile, opts, cancelState, emit) {
     ? PRESET_CRF.crf18
     : (PRESET_CRF[opts.preset] !== undefined ? PRESET_CRF[opts.preset] : PRESET_CRF.crf21);
 
-  const hasAudio = tools.mediaHasAudio(inputFile);
+  const noAudio = !!opts.no_audio && !isAudio;
+  const hasAudio = !noAudio && tools.mediaHasAudio(inputFile);
   const efx = isAudio ? null : effectArgs(opts.effect, hasAudio);
-  const afx = audioEffectArgs(opts.audio_effect);
+  const afx = noAudio ? null : audioEffectArgs(opts.audio_effect);
   const tempFiles = [];
 
   // Extra inputs resolved once (datamosh intermediate, lavfi noise source);
@@ -679,9 +776,12 @@ async function encode(inputFile, opts, cancelState, emit) {
       } else {
         a.push.apply(a, videoEncoderArgs(false, crf, !!(efx && efx.longGop)));
       }
+      if (noAudio) {
+        a.push("-an");
+      } else {
+        a.push("-c:a", "aac", "-b:a", opts.auto_encode ? "192k" : "160k");
+      }
       a.push(
-        "-c:a", "aac",
-        "-b:a", opts.auto_encode ? "192k" : "160k",
         "-movflags", "+faststart",
         "-f", "mp4",
         "-progress", "pipe:1",
@@ -836,7 +936,12 @@ function runJob(opts, emit, cancelState) {
         // Concise mode keeps paths out of the running log; the single full
         // path is the "Saved to:" line before the handoff to Resolve.
         if (!isVerbose(opts)) log(emit, t("job.savedTo", [finalFile]), "ok");
-        return sendToResolve(finalFile, opts.insert_mode, isAudio, cancelState, emit);
+        const detail = sendToResolve(finalFile, opts.insert_mode, isAudio, cancelState, emit);
+        // Only files this plugin produced are ever considered for pruning, so
+        // the output folder's other contents are safe.
+        retention.recordJob(finalFile);
+        retention.pruneJobs(opts.keep_jobs);
+        return detail;
       };
       const isReady = isAudio ? false : tools.isResolveReady(rawFile);
       if (shouldEncode(opts, isReady)) {
@@ -857,12 +962,14 @@ module.exports = {
   validateUrl,
   friendlyHost,
   encodePct,
+  classifyYtdlpFailure,
   shouldEncode,
   effectArgs,
   audioEffectArgs,
   videoEncoderArgs,
   datamoshPrep,
   pickOutFile,
+  stripAudio,
   download,
   encode,
   sendToResolve,

@@ -471,6 +471,9 @@ select.invalid {
   font-size: 9px;
   font-family: Tahoma, sans-serif;
 }
+/* The plugin's self-update row carries its own button instead of .upd-state,
+   so the button takes the same pushed-right slot. */
+.upd-row .btn { margin-left: auto; flex: none; }
 .upd-state.downloading { color: var(--highlight); }
 .upd-state.done { color: #000; }
 .upd-state.failed { color: var(--err); }
